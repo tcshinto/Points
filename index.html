@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f7f5ef">
+    <meta name="description" content="A cheerful family app for assigning kids' tasks and celebrating good choices.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <title>Brightday · Family points</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Brightday home">
+          <span class="brand-mark" aria-hidden="true">✦</span>
+          <span>brightday</span>
+        </a>
+        <span class="topbar-note">little wins, every day</span>
+      </header>
+
+      <main id="app" class="main-content" aria-live="polite"></main>
+
+      <nav class="bottom-nav" aria-label="Main navigation">
+        <button class="nav-item is-active" type="button" data-action="navigate" data-view="home" aria-current="page">
+          <span class="nav-icon" aria-hidden="true">⌂</span><span>Home</span>
+        </button>
+        <button class="nav-item" type="button" data-action="navigate" data-view="tasks">
+          <span class="nav-icon" aria-hidden="true">☷</span><span>Tasks</span>
+        </button>
+        <button class="nav-item" type="button" data-action="navigate" data-view="activity">
+          <span class="nav-icon" aria-hidden="true">◷</span><span>Activity</span>
+        </button>
+      </nav>
+    </div>
+
+    <dialog class="app-dialog" id="task-dialog" aria-labelledby="task-dialog-title">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">A little mission</p><h2 id="task-dialog-title">Assign a task</h2></div>
+        <button class="icon-button" type="button" data-action="close-dialog" aria-label="Close">×</button>
+      </div>
+      <form id="task-form" class="dialog-form">
+        <label for="task-title">What needs doing?</label>
+        <input id="task-title" name="title" type="text" maxlength="70" placeholder="Put the toys away" required>
+        <label for="task-child">For</label>
+        <select id="task-child" name="childId" required></select>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="task-points">Good points</label>
+            <input id="task-points" name="points" type="number" min="1" max="100" value="2" required>
+          </div>
+          <div class="form-field">
+            <label for="task-due">Due date</label>
+            <input id="task-due" name="dueDate" type="date">
+          </div>
+        </div>
+        <button class="button button-primary button-wide" type="submit">Add task <span aria-hidden="true">↗</span></button>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog" id="points-dialog" aria-labelledby="points-dialog-title">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">Every choice counts</p><h2 id="points-dialog-title">Adjust points</h2></div>
+        <button class="icon-button" type="button" data-action="close-dialog" aria-label="Close">×</button>
+      </div>
+      <form id="points-form" class="dialog-form">
+        <label for="point-kind">Point type</label>
+        <select id="point-kind" name="kind">
+          <option value="good">Good points · add</option>
+          <option value="bad">Bad points · subtract</option>
+        </select>
+        <label for="points-child">For</label>
+        <select id="points-child" name="childId" required></select>
+        <label for="points-amount">How many points?</label>
+        <input id="points-amount" name="points" type="number" min="1" max="100" value="1" required>
+        <label for="points-reason">What happened?</label>
+        <input id="points-reason" name="reason" type="text" maxlength="70" placeholder="Kind words, or a reminder" required>
+        <button class="button button-primary button-wide" type="submit">Save points <span aria-hidden="true">↗</span></button>
+      </form>
+    </dialog>
+
+    <dialog class="app-dialog" id="child-dialog" aria-labelledby="child-dialog-title">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">Your team</p><h2 id="child-dialog-title">Add a kid</h2></div>
+        <button class="icon-button" type="button" data-action="close-dialog" aria-label="Close">×</button>
+      </div>
+      <form id="child-form" class="dialog-form">
+        <label for="child-name">Their name</label>
+        <input id="child-name" name="name" type="text" maxlength="30" placeholder="e.g. Riley" required>
+        <button class="button button-primary button-wide" type="submit">Add to family <span aria-hidden="true">↗</span></button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js" defer></script>
+  </body>
+</html>

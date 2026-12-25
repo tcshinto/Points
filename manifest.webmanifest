@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Brightday — Family points",
+  "short_name": "Brightday",
+  "description": "Assign tasks, celebrate good choices, and keep family points together.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#f7f5ef",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
