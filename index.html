@@ -48,14 +48,18 @@
         <input id="task-title" name="title" type="text" maxlength="70" placeholder="Put the toys away" required>
         <label for="task-child">For</label>
         <select id="task-child" name="childId" required></select>
+        <label class="checkbox-option" for="task-daily">
+          <input id="task-daily" name="daily" type="checkbox">
+          <span>Daily</span>
+        </label>
         <div class="form-row">
           <div class="form-field">
             <label for="task-points">Good points</label>
             <input id="task-points" name="points" type="number" min="1" max="100" value="2" required>
           </div>
           <div class="form-field">
-            <label for="task-due">Due date</label>
-            <input id="task-due" name="dueDate" type="date">
+            <label id="task-day-label" for="task-due">Date</label>
+            <input id="task-due" name="dueDate" type="date" required>
           </div>
         </div>
         <button class="button button-primary button-wide" type="submit">Add task <span aria-hidden="true">↗</span></button>
@@ -68,11 +72,7 @@
         <button class="icon-button" type="button" data-action="close-dialog" aria-label="Close">×</button>
       </div>
       <form id="points-form" class="dialog-form">
-        <label for="point-kind">Point type</label>
-        <select id="point-kind" name="kind">
-          <option value="good">Good points · add</option>
-          <option value="bad">Bad points · subtract</option>
-        </select>
+        <input id="point-kind" name="kind" type="hidden" value="good">
         <label for="points-child">For</label>
         <select id="points-child" name="childId" required></select>
         <label for="points-amount">How many points?</label>

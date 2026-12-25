@@ -17,23 +17,15 @@ const makeId = () => {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
-const starterState = () => {
-  const childId = makeId();
-  return {
-    children: [{ id: childId, name: "Avery", createdAt: new Date().toISOString() }],
-    tasks: [
-      { id: makeId(), childId, title: "Make the bed", points: 2, dueDate: today(), status: "open", createdAt: new Date().toISOString() },
-      { id: makeId(), childId, title: "Put toys away", points: 3, dueDate: today(), status: "open", createdAt: new Date().toISOString() }
-    ],
-    activity: []
-  };
-};
+const starterState = () => ({ children: [], tasks: [], activity: [] });
 
 const isValidState = value =>
   value && Array.isArray(value.children) && Array.isArray(value.tasks) && Array.isArray(value.activity) &&
   value.children.every(child => child && typeof child.id === "string" && typeof child.name === "string") &&
   value.tasks.every(task => task && typeof task.id === "string" && typeof task.childId === "string" &&
-    typeof task.title === "string" && Number.isFinite(task.points) && (task.status === "open" || task.status === "done")) &&
+    typeof task.title === "string" && Number.isFinite(task.points) && (task.status === "open" || task.status === "done") &&
+    (task.recurrence === undefined || task.recurrence === "once" || task.recurrence === "daily") &&
+    (task.lastCompletedDate === undefined || typeof task.lastCompletedDate === "string")) &&
   value.activity.every(item => item && typeof item.childId === "string" && Number.isFinite(item.points));
 
 let storageNotice = "";
@@ -53,7 +45,7 @@ try {
   console.error("Could not load Brightday data:", error);
 }
 
-let selectedChildId = state.children[0]?.id || null;
+let selectedChildId = null;
 let currentView = "home";
 let taskFilter = "all";
 let toastTimer;
@@ -64,6 +56,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
 
 const childById = id => state.children.find(child => child.id === id);
 const childActivity = childId => state.activity.filter(item => item.childId === childId);
+const activityForSelection = childId => childId ? childActivity(childId) : state.activity;
 
 function showToast(message) {
   window.clearTimeout(toastTimer);
@@ -82,26 +75,29 @@ function commit(nextState, successMessage) {
   }
   state = nextState;
   storageNotice = "";
-  if (!childById(selectedChildId)) selectedChildId = state.children[0]?.id || null;
+  if (selectedChildId && !childById(selectedChildId)) selectedChildId = null;
   render();
   if (successMessage) showToast(successMessage);
   return true;
 }
 
 function totalsFor(childId) {
-  return childActivity(childId).reduce((totals, item) => {
-    if (item.points > 0) totals.good += item.points;
-    if (item.points < 0) totals.bad += Math.abs(item.points);
-    totals.balance += item.points;
+  return activityForSelection(childId).reduce((totals, item) => {
+    const isBad = item.kind === "bad" || item.points < 0;
+    if (isBad) totals.bad += Math.abs(item.points);
+    else totals.good += item.points;
     return totals;
-  }, { good: 0, bad: 0, balance: 0 });
+  }, { good: 0, bad: 0 });
 }
 
 function formatDue(dateString) {
   if (!dateString) return "No due date";
-  const date = new Date(`${dateString}T12:00:00`);
   if (dateString === today()) return "Due today";
-  return `Due ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date)}`;
+  return `Due ${formatDate(dateString)}`;
+}
+
+function formatDate(dateString) {
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(`${dateString}T12:00:00`));
 }
 
 function formatTime(dateString) {
@@ -113,8 +109,21 @@ function formatTime(dateString) {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
 }
 
+function taskIsDone(task) {
+  return task.recurrence === "daily" ? task.lastCompletedDate === today() : task.status === "done";
+}
+
+function taskIsExpired(task) {
+  return task.recurrence === "daily" && Boolean(task.dueDate) && task.dueDate < today();
+}
+
 function childrenMarkup() {
-  return state.children.map(child => `
+  return `
+    <button class="child-chip${selectedChildId === null ? " is-selected" : ""}" type="button"
+      data-action="select-everyone" aria-label="Show everyone" aria-pressed="${selectedChildId === null}">
+      <span class="avatar" aria-hidden="true">👪</span>
+    </button>
+  ` + state.children.map(child => `
     <button class="child-chip${child.id === selectedChildId ? " is-selected" : ""}" type="button"
       data-action="select-child" data-id="${escapeHtml(child.id)}" aria-pressed="${child.id === selectedChildId}">
       <span class="avatar" aria-hidden="true">${escapeHtml(child.name.trim().charAt(0).toUpperCase())}</span>
@@ -126,26 +135,31 @@ function childrenMarkup() {
 function taskMarkup(task) {
   const child = childById(task.childId);
   const title = escapeHtml(task.title);
-  const symbol = task.status === "done" ? "✓" : "✦";
+  const isDone = taskIsDone(task);
+  const isExpired = taskIsExpired(task);
+  const symbol = isExpired ? "•" : isDone ? "✓" : "✦";
+  const dueLabel = task.recurrence === "daily"
+    ? task.dueDate ? `Daily · ends ${formatDate(task.dueDate)}` : "Every day"
+    : formatDue(task.dueDate);
   return `
-    <article class="task-card${task.status === "done" ? " is-done" : ""}">
+    <article class="task-card${isDone ? " is-done" : isExpired ? " is-expired" : ""}">
       <span class="task-symbol" aria-hidden="true">${symbol}</span>
       <div class="task-details">
         <p class="task-title">${title}</p>
-        <div class="task-meta"><span>${escapeHtml(child?.name || "Family")}</span><span>·</span><span>${formatDue(task.dueDate)}</span></div>
+        <div class="task-meta"><span>${escapeHtml(child?.name || "Family")}</span><span>·</span><span>${dueLabel}</span></div>
       </div>
       <span class="reward">+${task.points} pts</span>
       <button class="task-check" type="button" data-action="complete-task" data-id="${escapeHtml(task.id)}"
-        aria-label="${task.status === "done" ? "Task completed" : `Mark ${title} complete`}" ${task.status === "done" ? "disabled" : ""}>✓</button>
+        aria-label="${isExpired ? "Daily task ended" : isDone ? "Task completed for today" : `Mark ${title} complete`}" ${isDone || isExpired ? "disabled" : ""}>✓</button>
     </article>
   `;
 }
 
 function activityMarkup(item) {
   const child = childById(item.childId);
-  const isBad = item.points < 0;
+  const isBad = item.kind === "bad" || item.points < 0;
   const isTask = item.source === "task";
-  const sign = isBad ? "" : "+";
+  const displayedPoints = isBad ? `−${Math.abs(item.points)}` : `+${item.points}`;
   const pointsClass = isBad ? "is-bad" : "is-good";
   const iconClass = isBad ? "is-bad" : isTask ? "" : "is-neutral";
   const icon = isBad ? "−" : isTask ? "✓" : "✦";
@@ -156,39 +170,65 @@ function activityMarkup(item) {
         <p class="activity-title">${escapeHtml(item.note)}</p>
         <div class="activity-meta">${escapeHtml(child?.name || "Family")} · ${formatTime(item.createdAt)}</div>
       </div>
-      <span class="activity-points ${pointsClass}">${sign}${item.points}</span>
+      <span class="activity-points ${pointsClass}">${displayedPoints}</span>
     </article>
   `;
 }
 
 function selectedTasks() {
-  return state.tasks.filter(task => task.childId === selectedChildId);
+  return state.tasks.filter(task => selectedChildId === null || task.childId === selectedChildId);
 }
 
 function renderHome() {
+  if (state.children.length === 0) return renderNoChildren();
   const child = childById(selectedChildId);
-  if (!child) return renderNoChildren();
-  const totals = totalsFor(child.id);
-  const tasks = selectedTasks();
-  const openTasks = tasks.filter(task => task.status === "open");
-  const recent = childActivity(child.id).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
-  return `
-    <div class="page-heading">
-      <div><p class="eyebrow">Your family dashboard</p><h1>Small steps,<br>big ${escapeHtml(child.name)}.</h1></div>
-      <button class="button button-soft add-child-button" type="button" data-action="open-dialog" data-dialog="child"><span aria-hidden="true">＋</span> Add kid</button>
-    </div>
-    <div class="children-strip" aria-label="Choose a child">${childrenMarkup()}</div>
-    ${storageNotice ? `<p class="notice">${escapeHtml(storageNotice)}</p>` : ""}
-    <section class="score-card" aria-label="Points summary for ${escapeHtml(child.name)}">
-      <div class="score-content">
-        <p class="eyebrow">Your point balance</p>
-        <div class="score-row"><span class="score-total">${totals.balance}</span><span class="score-caption">points balance</span></div>
-        <div class="score-breakdown">
-          <span class="score-pill"><b>＋${totals.good}</b> good</span>
-          <span class="score-pill"><b>−${totals.bad}</b> reminders</span>
+  const pointsSummary = child ? (() => {
+    const totals = totalsFor(child.id);
+    return `
+      <p class="eyebrow">Points summary</p>
+      <div class="score-totals">
+        <div class="score-stat">
+          <span class="score-total">${totals.good}</span>
+          <span class="score-caption">Good</span>
+        </div>
+        <div class="score-stat">
+          <span class="score-total">${totals.bad}</span>
+          <span class="score-caption">Reminder</span>
         </div>
       </div>
+    `;
+  })() : `
+    <div class="score-family-list">
+      ${state.children.map(familyChild => {
+        const totals = totalsFor(familyChild.id);
+        return `
+          <div class="score-family-item">
+            <strong class="score-family-name">${escapeHtml(familyChild.name)}</strong>
+            <div class="score-family-totals">
+              <span><b>＋${totals.good}</b> Good</span>
+              <span><b>−${totals.bad}</b> Reminder</span>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+  const tasks = selectedTasks();
+  const openTasks = tasks.filter(task => !taskIsDone(task) && !taskIsExpired(task));
+  const recent = activityForSelection(selectedChildId).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">Your family dashboard</p><h1>Small steps,<br>big ${escapeHtml(child?.name || "family")}.</h1></div>
+      <button class="button button-soft add-child-button" type="button" data-action="open-dialog" data-dialog="child"><span aria-hidden="true">＋</span> Add kid</button>
+    </div>
+    <div class="children-strip" aria-label="Choose who to show">${childrenMarkup()}</div>
+    ${storageNotice ? `<p class="notice">${escapeHtml(storageNotice)}</p>` : ""}
+    <section class="score-card" aria-label="Points summary for ${child ? escapeHtml(child.name) : "Everyone"}">
+      <div class="score-content">
+        ${pointsSummary}
+      </div>
     </section>
+    ${child ? `
     <div class="quick-actions" aria-label="Adjust points">
       <button class="quick-action" type="button" data-action="point" data-kind="good">
         <span class="quick-icon" aria-hidden="true">＋</span><span class="quick-copy"><strong>Give good points</strong><span>Celebrate a good choice</span></span>
@@ -203,7 +243,7 @@ function renderHome() {
         <button class="section-action" type="button" data-action="open-dialog" data-dialog="task"><span class="plus" aria-hidden="true">＋</span> New task</button>
       </div>
       ${openTasks.length ? `<div class="task-list">${openTasks.slice(0, 3).map(taskMarkup).join("")}</div>` :
-        `<div class="empty-state"><strong>All caught up!</strong>${tasks.length ? "Every task is done. Add another little mission?" : "Add a task to get the good points rolling."}</div>`}
+        `<div class="empty-state"><strong>All caught up!</strong>${tasks.length ? "There are no tasks to complete right now. Add another little mission?" : "Add a task to get the good points rolling."}</div>`}
     </section>
     <section class="section-block">
       <div class="section-heading">
@@ -213,43 +253,49 @@ function renderHome() {
       ${recent.length ? `<div class="activity-list">${recent.map(activityMarkup).join("")}</div>` :
         `<div class="empty-state"><strong>The story starts here</strong>Task rewards and point changes will show up here.</div>`}
     </section>
+    ` : ""}
   `;
 }
 
 function renderTasks() {
+  if (state.children.length === 0) return renderNoChildren();
   const child = childById(selectedChildId);
-  if (!child) return renderNoChildren();
-  const tasks = selectedTasks().filter(task => taskFilter === "all" || task.status === taskFilter);
+  const tasks = selectedTasks().filter(task =>
+    taskFilter === "all" ||
+    (taskFilter === "open" && !taskIsDone(task) && !taskIsExpired(task)) ||
+    (taskFilter === "done" && taskIsDone(task)) ||
+    (taskFilter === "expired" && taskIsExpired(task))
+  );
   return `
     <div class="page-heading">
-      <div><p class="eyebrow">${escapeHtml(child.name)}'s list</p><h1>Little missions</h1></div>
+      <div><p class="eyebrow">${child ? `${escapeHtml(child.name)}'s list` : "Everyone's list"}</p><h1>Little missions</h1></div>
       <button class="button button-primary add-child-button" type="button" data-action="open-dialog" data-dialog="task"><span aria-hidden="true">＋</span> Add task</button>
     </div>
-    <div class="children-strip" aria-label="Choose a child">${childrenMarkup()}</div>
+    <div class="children-strip" aria-label="Choose who to show">${childrenMarkup()}</div>
     ${storageNotice ? `<p class="notice">${escapeHtml(storageNotice)}</p>` : ""}
     <div class="filter-row" aria-label="Filter tasks">
-      ${[["all", "All"], ["open", "To do"], ["done", "Done"]].map(([value, label]) =>
+      ${[["all", "All"], ["open", "To do"], ["done", "Done"], ["expired", "Ended"]].map(([value, label]) =>
         `<button class="filter-chip${taskFilter === value ? " is-active" : ""}" type="button" data-action="filter-tasks" data-filter="${value}" aria-pressed="${taskFilter === value}">${label}</button>`
       ).join("")}
     </div>
     ${tasks.length ? `<div class="task-list">${tasks.map(taskMarkup).join("")}</div>` :
-      `<div class="empty-state"><strong>${taskFilter === "done" ? "No finished tasks yet" : taskFilter === "open" ? "Nothing waiting" : "A fresh start"}</strong>${taskFilter === "done" ? "Completed missions and their rewards will appear here." : "Create a task and choose how many good points it earns."}</div>`}
+      `<div class="empty-state"><strong>${taskFilter === "done" ? "No finished tasks yet" : taskFilter === "open" ? "Nothing waiting" : taskFilter === "expired" ? "No ended tasks yet" : "A fresh start"}</strong>${taskFilter === "done" ? "Completed missions and their rewards will appear here." : taskFilter === "expired" ? "Daily tasks that pass their end date will appear here." : "Create a task and choose how many good points it earns."}</div>`}
   `;
 }
 
 function renderActivity() {
+  if (state.children.length === 0) return renderNoChildren();
   const child = childById(selectedChildId);
-  if (!child) return renderNoChildren();
-  const events = childActivity(child.id).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const events = activityForSelection(selectedChildId).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return `
     <div class="page-heading">
-      <div><p class="eyebrow">${escapeHtml(child.name)}'s journey</p><h1>Every little win</h1></div>
-      <button class="button button-soft add-child-button" type="button" data-action="open-dialog" data-dialog="points"><span aria-hidden="true">＋</span> Add points</button>
+      <div><p class="eyebrow">${child ? `${escapeHtml(child.name)}'s journey` : "Everyone's journey"}</p><h1>Every little win</h1></div>
+      <button class="button button-soft add-child-button" type="button" data-action="open-dialog" data-dialog="points" data-kind="good"><span aria-hidden="true">＋</span> Add good points</button>
     </div>
-    <div class="children-strip" aria-label="Choose a child">${childrenMarkup()}</div>
+    <div class="children-strip" aria-label="Choose who to show">${childrenMarkup()}</div>
     ${storageNotice ? `<p class="notice">${escapeHtml(storageNotice)}</p>` : ""}
     ${events.length ? `<div class="activity-list">${events.map(activityMarkup).join("")}</div>` :
-      `<div class="empty-state"><strong>Good things are growing</strong>Finish a task or add points to start ${escapeHtml(child.name)}'s activity history.</div>`}
+      `<div class="empty-state"><strong>Good things are growing</strong>Finish a task or add points to start ${child ? `${escapeHtml(child.name)}'s` : "your family's"} activity history.</div>`}
   `;
 }
 
@@ -290,27 +336,43 @@ function openDialog(name, kind) {
       return;
     }
     updateChildSelects();
-    if (name === "points" && kind) document.querySelector("#point-kind").value = kind;
+    if (name === "task" && !document.querySelector("#task-due").value) {
+      document.querySelector("#task-due").value = today();
+    }
+    if (name === "points") document.querySelector("#point-kind").value = kind === "bad" ? "bad" : "good";
   }
   dialogs[name]?.showModal();
 }
 
-function recordPointChange(childId, points, note, source = "manual") {
+function updateTaskDateLabel() {
+  const isDaily = document.querySelector("#task-daily").checked;
+  const dueDate = document.querySelector("#task-due");
+  document.querySelector("#task-day-label").textContent = isDaily ? "End date" : "Date";
+  dueDate.min = isDaily ? today() : "";
+}
+
+function recordPointChange(childId, points, note, source = "manual", kind) {
   return {
     childId,
     points,
     note,
     source,
+    ...(kind ? { kind } : {}),
     createdAt: new Date().toISOString()
   };
 }
 
 function completeTask(taskId) {
   const task = state.tasks.find(item => item.id === taskId);
-  if (!task || task.status !== "open") return;
+  if (!task || taskIsDone(task) || taskIsExpired(task)) return;
   const next = {
     ...state,
-    tasks: state.tasks.map(item => item.id === taskId ? { ...item, status: "done", completedAt: new Date().toISOString() } : item),
+    tasks: state.tasks.map(item => {
+      if (item.id !== taskId) return item;
+      return item.recurrence === "daily"
+        ? { ...item, lastCompletedDate: today() }
+        : { ...item, status: "done", completedAt: new Date().toISOString() };
+    }),
     activity: [recordPointChange(task.childId, task.points, `Finished: ${task.title}`, "task"), ...state.activity]
   };
   commit(next, `Task complete! ${task.points} good points added.`);
@@ -322,6 +384,9 @@ document.addEventListener("click", event => {
   const { action } = button.dataset;
   if (action === "navigate") {
     currentView = button.dataset.view;
+    render();
+  } else if (action === "select-everyone") {
+    selectedChildId = null;
     render();
   } else if (action === "select-child") {
     selectedChildId = button.dataset.id;
@@ -340,16 +405,22 @@ document.addEventListener("click", event => {
   }
 });
 
+document.querySelector("#task-daily").addEventListener("change", updateTaskDateLabel);
+
 document.querySelector("#task-form").addEventListener("submit", event => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   const title = String(form.get("title")).trim();
   const points = Number(form.get("points"));
   const childId = String(form.get("childId"));
-  if (!title || !childById(childId) || !Number.isInteger(points) || points < 1 || points > 100) return;
+  const recurrence = form.get("daily") === "on" ? "daily" : "once";
+  const dueDate = String(form.get("dueDate") || "");
+  if (!title || !childById(childId) || !Number.isInteger(points) || points < 1 || points > 100 ||
+      !dueDate || (recurrence === "daily" && dueDate < today())) return;
   const task = {
     id: makeId(), childId, title, points,
-    dueDate: String(form.get("dueDate") || ""),
+    dueDate,
+    recurrence,
     status: "open",
     createdAt: new Date().toISOString()
   };
@@ -358,6 +429,8 @@ document.querySelector("#task-form").addEventListener("submit", event => {
     dialogs.task.close();
     event.currentTarget.reset();
     document.querySelector("#task-points").value = "2";
+    document.querySelector("#task-due").value = today();
+    updateTaskDateLabel();
   }
 });
 
@@ -369,10 +442,10 @@ document.querySelector("#points-form").addEventListener("submit", event => {
   const childId = String(form.get("childId"));
   const reason = String(form.get("reason")).trim();
   if (!childById(childId) || !Number.isInteger(points) || points < 1 || points > 100 || !reason) return;
-  const signedPoints = kind === "bad" ? -points : points;
+  const isBad = kind === "bad";
   const next = {
     ...state,
-    activity: [recordPointChange(childId, signedPoints, reason), ...state.activity]
+    activity: [recordPointChange(childId, points, reason, "manual", isBad ? "bad" : "good"), ...state.activity]
   };
   if (commit(next, kind === "bad" ? "Reminder recorded." : "Good points added!")) {
     dialogs.points.close();
@@ -396,6 +469,20 @@ document.querySelector("#child-form").addEventListener("submit", event => {
 });
 
 render();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) render();
+});
+
+function scheduleDailyRefresh() {
+  const nextMidnight = new Date();
+  nextMidnight.setHours(24, 0, 0, 50);
+  window.setTimeout(() => {
+    render();
+    scheduleDailyRefresh();
+  }, nextMidnight.getTime() - Date.now());
+}
+
+scheduleDailyRefresh();
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   window.addEventListener("load", () => {
