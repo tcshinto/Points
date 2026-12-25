@@ -1,4 +1,4 @@
-const CACHE_NAME = "brightday-static-v3";
+const CACHE_NAME = "brightday-static-v4";
 const APP_FILES = [
   "./",
   "./index.html",
